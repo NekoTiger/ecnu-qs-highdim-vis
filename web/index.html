@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>华东师大 · QS 2026 高维画像（UMAP + 平行坐标）</title>
+<script src="lib/echarts.min.js"></script>
+<script src="data.js"></script>
+<style>
+  :root{--bg:#0f1420;--panel:#151b2b;--line:#232c40;--fg:#e8edf6;--mut:#9fb0c8;--ecnu:#ff5566;--cn:#4ea1ff;--gl:#5b6b85;}
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:"Microsoft YaHei",system-ui,sans-serif;}
+  header{padding:14px 22px 8px;border-bottom:1px solid var(--line);}
+  header h1{margin:0;font-size:19px;}
+  header p{margin:5px 0 0;color:var(--mut);font-size:13px;}
+  .bar{display:flex;align-items:center;gap:14px;padding:10px 22px;flex-wrap:wrap;}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;}
+  .seg button{background:var(--panel);color:var(--mut);border:0;padding:7px 14px;font-size:13px;cursor:pointer;}
+  .seg button.on{background:#26406b;color:#fff;}
+  .hint{color:var(--mut);font-size:12px;}
+  .wrap{display:flex;gap:10px;padding:0 14px 14px;align-items:stretch;}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px 10px;flex:1;min-width:0;}
+  .panel h2{font-size:13px;color:var(--mut);font-weight:600;margin:6px 4px 2px;}
+  #umap{width:100%;height:560px;}
+  #pcp{width:100%;height:560px;}
+  .side{width:300px;flex:none;}
+  .find{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;height:100%;}
+  .find h3{margin:2px 0 8px;font-size:14px;}
+  .find li{font-size:12.5px;color:#d4ddec;margin:7px 0;line-height:1.5;list-style:none;padding-left:16px;position:relative;}
+  .find li::before{content:"▸";position:absolute;left:0;color:var(--ecnu);}
+  .find .k{color:var(--ecnu);font-weight:700;}
+  .sel{font-size:12px;color:var(--mut);margin-top:10px;border-top:1px dashed var(--line);padding-top:8px;}
+  #ftip{position:fixed;display:none;pointer-events:none;z-index:999;background:rgba(20,28,44,.96);
+        border:1px solid #344;border-radius:6px;color:#fff;font-size:13px;padding:5px 9px;white-space:nowrap;
+        box-shadow:0 4px 14px rgba(0,0,0,.4);}
+</style>
+</head>
+<body>
+<header>
+  <h1>华东师范大学 · QS 2026 指标级高维画像</h1>
+  <p>每所大学 = 九维指标向量。左图 UMAP 看「华师大属于哪一型、邻居是谁」；右图平行坐标看「逐项长短板」。课程方向⑨ 高维数据 · 第13章 UMAP + 平行坐标。</p>
+</header>
+
+<div class="bar">
+  <span class="hint">UMAP 样本池：</span>
+  <span class="seg" id="poolSeg">
+    <button data-p="CN" class="on">中国大陆 61 所（主图）</button>
+    <button data-p="G">全球 1392 所（备选）</button>
+  </span>
+  <span class="hint">💡 在左图按住鼠标框选一片学校 → 右图平行坐标只显示这群（华师大恒为红粗线）。点击空白处复位为上海高校。</span>
+</div>
+
+<div id="ftip"></div>
+<div class="wrap">
+  <div class="panel"><h2 id="umapTitle"></h2><div id="umap"></div></div>
+  <div class="panel"><h2 id="pcpTitle"></h2><div id="pcp"></div></div>
+  <div class="side"><div class="find">
+    <h3>🔍 数据里读出的发现</h3>
+    <ul>
+      <li><span class="k">科研强、声誉弱</span>：华师大 <b>师均引用 CPF=82</b> 全市领先，但<b>学术声誉 AR≈20、雇主声誉 ER≈16、就业 EO≈15</b> 落入谷底——典型「论文引用高、声誉与就业弱」的师范综合校画像。</li>
+      <li><span class="k">国际化偏低</span>：国际教师/国际学生（IFR/ISR）与多数中国高校一样偏低，这一维让国内高校在 UMAP 上挤成一带。</li>
+      <li><span class="k">属于哪一型</span>：在中国大陆池子里，华师大邻居多为<b>科研引用突出、综合声誉中游</b>的院校，而非复旦/上交那一档全维高分校。</li>
+      <li><span class="k">在 985 里的位置</span>：华师大本身是 985（橙点群之一）。在 34 所入榜 985 中，它<b>不在第一梯队</b>，画像更靠近「科研引用强、但声誉/国际化/就业偏弱」的一侧。</li>
+      <li class="sel" id="selInfo">当前右图：上海主要高校（默认）</li>
+    </ul>
+  </div></div>
+</div>
+
+<script>
+const D = window.QS;
+const ECNU_C="#ff5566", CN_C="#4ea1ff", GL_C="#5b6b85";
+let pool = "CN";
+const byPool = ()=> pool==="CN" ? D.umapCN : D.umapG;
+const nameMap = ()=>{const m={};byPool().forEach(d=>m[d.name]=d);return m;};
+
+const umap = echarts.init(document.getElementById('umap'),'dark');
+const pcp  = echarts.init(document.getElementById('pcp'),'dark');
+
+function tooltipHTML(d){
+  const rows = D.inds.map((n,i)=>`${n}<b style="float:right;margin-left:14px">${d.vals[i]}</b>`).join('<br>');
+  const tag = d.c985 ? ' · <span style="color:#ffa94d">985</span>' : '';
+  return `<b style="color:#fff">${d.zh||d.name}</b>${tag}<br><span style="color:#9fb0c8">总排名 ${d.rank} · 总分 ${d.overall??'-'}</span><hr style="border:0;border-top:1px solid #344;margin:5px 0">${rows}`;
+}
+
+function drawUmap(){
+  const pts = byPool();
+  document.getElementById('umapTitle').textContent =
+    pool==="CN" ? '远景 · 中国大陆 61 所画像地图（UMAP，华师大红色高亮）'
+                : '远景 · 全球 1392 所画像地图（UMAP，中国大陆+华师大高亮）';
+  const others=[], cnOther=[], c985=[], ecnu=[];
+  pts.forEach((d,i)=>{
+    const v=[d.x,d.y,d.name,i];
+    if(d.ecnu) ecnu.push(v);
+    else if(d.c985) c985.push(v);
+    else if(d.china) cnOther.push(v);
+    else others.push(v);
+  });
+  const S=(name,data,color,size,op,z,ring)=>({name,type:'scatter',symbolSize:size,z,
+     itemStyle:{color,opacity:op,borderColor:ring||'transparent',borderWidth:ring?1.5:0},
+     emphasis:{focus:'self'},data:data.map(a=>({value:a}))});
+  const series=[];
+  if(pool==="G") series.push(S('全球其他',others,GL_C,5,0.32,1));
+  series.push(S('中国 · 非985',cnOther,CN_C,pool==="CN"?11:7,0.85,2));
+  series.push(S('985 高校',c985,'#ffa94d',pool==="CN"?14:9,0.95,3,'#7a4a10'));
+  series.push({name:'华东师大（985）',type:'scatter',symbolSize:24,z:5,
+     itemStyle:{color:ECNU_C,borderColor:'#fff',borderWidth:2},
+     label:{show:true,formatter:'华东师大',position:'right',color:'#fff',fontWeight:'bold',fontSize:13},
+     data:ecnu.map(a=>({value:a}))});
+  umap.setOption({
+    backgroundColor:'transparent',
+    legend:{top:6,textStyle:{color:'#cfd9ea'},data: pool==="G"?['全球其他','中国 · 非985','985 高校','华东师大（985）']:['中国 · 非985','985 高校','华东师大（985）']},
+    tooltip:{trigger:'item',backgroundColor:'rgba(20,28,44,.95)',borderColor:'#344',textStyle:{color:'#e8edf6',fontSize:12},
+             formatter:p=>tooltipHTML(byPool()[p.value[3]])},
+    grid:{left:18,right:18,top:44,bottom:30},
+    xAxis:{show:false,scale:true},yAxis:{show:false,scale:true},
+    brush:{toolbox:['rect','polygon','clear'],xAxisIndex:0,yAxisIndex:0,throttleType:'debounce',throttleDelay:120,
+           brushStyle:{borderColor:'#7fd1ff',color:'rgba(127,209,255,.12)'}},
+    toolbox:{right:14,top:6,iconStyle:{borderColor:'#9fb0c8'},feature:{brush:{type:['rect','polygon','clear']}}},
+    series
+  },true);
+  umap.off('brushSelected');
+  umap.on('brushSelected', e=>{
+    const names=[];
+    (e.batch[0]?.selected||[]).forEach(s=>{
+      const ser=series[s.seriesIndex];
+      s.dataIndex.forEach(di=>names.push(ser.data[di].value[2]));
+    });
+    if(names.length) drawPcp(names,'框选的 '+names.length+' 所学校');
+    else drawPcp(null);  // cleared
+  });
+}
+
+function drawPcp(names, label){
+  const map=nameMap();
+  let set;
+  if(names && names.length){ set = names.map(n=>map[n]).filter(Boolean); }
+  else { set = byPool().filter(d=>d.shanghai); label='上海主要高校（默认）'; }
+  if(!set.some(d=>d.ecnu)){ const e=byPool().find(d=>d.ecnu); if(e) set=[...set,e]; }
+  document.getElementById('selInfo').textContent='当前右图：'+label;
+  document.getElementById('pcpTitle').textContent='近景 · 逐项指标对比（平行坐标，华师大红粗线）';
+
+  const axis=D.inds.map((n,i)=>({dim:i,name:n,min:0,max:100}));
+  const normal=set.filter(d=>!d.ecnu).map(d=>({value:d.vals,name:d.zh||d.name}));
+  const ecnu  =set.filter(d=>d.ecnu ).map(d=>({value:d.vals,name:d.zh||d.name}));
+  pcp.setOption({
+    backgroundColor:'transparent',
+    legend:{top:6,data:['其他学校','华东师大'],textStyle:{color:'#cfd9ea'}},
+    parallelAxis:axis,
+    parallel:{left:46,right:80,top:46,bottom:22,
+      parallelAxisDefault:{nameTextStyle:{color:'#cfd9ea',fontSize:12},
+        axisLine:{lineStyle:{color:'#4a5570'}},axisTick:{lineStyle:{color:'#4a5570'}},
+        axisLabel:{color:'#8fa0b8'},splitLine:{show:false}}},
+    series:[
+      {name:'其他学校',type:'parallel',lineStyle:{width:1.6,opacity:0.45,color:'#6f88b8'},
+       emphasis:{lineStyle:{width:3,opacity:1,color:'#9ec1ff'}},data:normal},
+      {name:'华东师大',type:'parallel',lineStyle:{width:4.5,opacity:1,color:ECNU_C},z:10,
+       emphasis:{lineStyle:{width:6,opacity:1}},data:ecnu}
+    ]
+  },true);
+  pcpSet = set;                 // 缓存当前线条集合，供 hover 命中
+  computePcpGeom();
+}
+
+// 用 parallel 坐标系的 dataToPoint 预算每条线在每根轴上的像素坐标
+let pcpSet=[], pcpAxX=[], pcpGeom=[];
+function computePcpGeom(){
+  const cs=pcp.getModel().getComponent('parallel').coordinateSystem;
+  if(!cs||!cs.dimensions) return;
+  const dims=cs.dimensions;
+  pcpAxX=dims.map(d=>cs.dataToPoint(0,d)[0]);
+  let ni=0, ei=0;
+  pcpGeom=pcpSet.map(d=>{
+    const si=d.ecnu?1:0, di=d.ecnu?ei++:ni++;
+    return {name:d.zh||d.name, si, di, ys:dims.map((dm,i)=>cs.dataToPoint(d.vals[i],dm)[1])};
+  });
+}
+
+document.getElementById('poolSeg').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  pool=b.dataset.p;
+  [...e.currentTarget.children].forEach(x=>x.classList.toggle('on',x===b));
+  drawUmap(); drawPcp(null);
+});
+// 平行坐标 hover：parallel 线条不发 mouseover 事件，故用恒定触发的 zr-level mousemove
+// + dataToPoint 几何，自己算离鼠标最近的线，命中则浮层显示校名并高亮该线。
+const ftip=document.getElementById('ftip');
+const pcpDom=document.getElementById('pcp');
+let pcpHi=null;
+function pcpUnhi(){ if(pcpHi){ pcp.dispatchAction({type:'downplay',seriesIndex:pcpHi.si,dataIndex:pcpHi.di}); pcpHi=null; } }
+pcp.getZr().on('mousemove',e=>{
+  const mx=e.offsetX, my=e.offsetY;
+  let best=null, bestD=7;
+  if(pcpAxX.length>=2 && mx>=pcpAxX[0] && mx<=pcpAxX[pcpAxX.length-1]){
+    let k=0; while(k<pcpAxX.length-2 && mx>pcpAxX[k+1]) k++;
+    const x0=pcpAxX[k], x1=pcpAxX[k+1], t=(mx-x0)/(x1-x0||1);
+    for(const g of pcpGeom){ const yi=g.ys[k]+t*(g.ys[k+1]-g.ys[k]); const d=Math.abs(yi-my);
+      if(d<bestD){ bestD=d; best=g; } }
+  }
+  if(best){
+    const r=pcpDom.getBoundingClientRect();
+    ftip.textContent=best.name; ftip.style.display='block';
+    ftip.style.left=(r.left+mx+14)+'px'; ftip.style.top=(r.top+my+8)+'px';
+    if(!pcpHi || pcpHi.si!==best.si || pcpHi.di!==best.di){
+      pcpUnhi(); pcp.dispatchAction({type:'highlight',seriesIndex:best.si,dataIndex:best.di}); pcpHi=best;
+    }
+  } else { ftip.style.display='none'; pcpUnhi(); }
+});
+pcp.getZr().on('globalout',()=>{ ftip.style.display='none'; pcpUnhi(); });
+
+window.addEventListener('resize',()=>{umap.resize();pcp.resize();computePcpGeom();});
+drawUmap(); drawPcp(null);
+</script>
+</body>
+</html>
