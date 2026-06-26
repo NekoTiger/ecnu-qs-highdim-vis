@@ -8,3 +8,9 @@ venv/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# 课程提交物（含学号姓名，不入公开仓库）
+*.pptx
+*.docx
+演讲稿_7分钟.md
+~$*
